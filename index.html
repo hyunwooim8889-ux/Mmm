@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>영상 평가 정산 계산기</title>
+<style>
+  :root {
+    --bg: #F2F2F7;
+    --card: #FFFFFF;
+    --ink: #1C1C1E;
+    --sub: #8E8E93;
+    --line: #E5E5EA;
+    --band: #EEEEF3;
+    --accent: #0A6CFF;
+    --accent-ink: #FFFFFF;
+    --danger: #E5484D;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --card: #1C1C1E;
+      --ink: #F2F2F7;
+      --sub: #8E8E93;
+      --line: #2C2C2E;
+      --band: #2C2C2E;
+      --accent: #4C9AFF;
+      --accent-ink: #001A3D;
+      --danger: #FF6369;
+      color-scheme: dark;
+    }
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .wrap { max-width: 520px; margin: 0 auto; padding: 0 16px 48px; }
+
+  /* 합계 */
+  .summary {
+    position: sticky; top: 0; z-index: 10;
+    margin: 0 -16px 16px;
+    padding: 20px 24px 16px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--line);
+  }
+  .summary .label { font-size: 14px; color: var(--sub); margin: 0 0 4px; }
+  .summary .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .summary .top .label { margin: 0; }
+  .rate-ctl {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--band); border-radius: 9px; padding: 3px 10px;
+    font-size: 13px; color: var(--sub);
+  }
+  .rate-ctl input {
+    width: 62px; border: 0; background: transparent; color: var(--ink);
+    font: inherit; font-size: 14px; font-weight: 600; text-align: right;
+    font-variant-numeric: tabular-nums; padding: 3px 0; outline: none;
+  }
+  .rate-ctl:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .summary .amount {
+    font-size: 44px; font-weight: 700; letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums; line-height: 1.1; margin: 0;
+  }
+  .summary .amount small { font-size: 22px; font-weight: 600; margin-left: 2px; }
+  .summary .meta {
+    display: flex; justify-content: space-between; gap: 12px;
+    margin-top: 10px; font-size: 14px; color: var(--sub);
+  }
+  .summary .meta strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* 영상 카드 */
+  .card {
+    background: var(--card); border-radius: 20px;
+    padding: 14px 16px 6px; margin-bottom: 12px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 15px; font-weight: 600; margin: 0; }
+  .card-pay { font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; }
+  .del {
+    border: 0; background: none; color: var(--danger);
+    font: inherit; font-size: 14px; padding: 8px 0 8px 12px; cursor: pointer;
+  }
+  .head-right { display: flex; align-items: center; gap: 4px; }
+
+  /* 휠 피커 */
+  .picker {
+    position: relative; display: flex; justify-content: center; align-items: center;
+    height: 200px; margin: 4px 0 8px;
+  }
+  .picker::before {               /* 선택 영역 밴드 */
+    content: ""; position: absolute; left: 0; right: 0; top: 80px; height: 40px;
+    background: var(--band); border-radius: 10px; pointer-events: none;
+  }
+  .col { position: relative; width: 38%; max-width: 150px; height: 200px; }
+  .wheel {
+    position: relative; height: 200px; overflow: hidden;
+    touch-action: none; cursor: grab;
+    user-select: none; -webkit-user-select: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 32%, #000 68%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0, #000 32%, #000 68%, transparent 100%);
+    outline: none;
+  }
+  .wheel:active { cursor: grabbing; }
+  .wheel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+  .item {
+    position: absolute; left: 0; right: 0; top: 0; will-change: transform;
+    height: 40px; line-height: 40px; text-align: right; padding-right: 34px;
+    font-size: 22px; color: var(--sub); font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .item.on { color: var(--ink); font-weight: 600; }
+  .unit {
+    position: absolute; right: 4px; top: 80px; height: 40px; line-height: 40px;
+    font-size: 16px; font-weight: 600; pointer-events: none;
+  }
+
+  /* 버튼 */
+  .add {
+    width: 100%; border: 0; border-radius: 16px; padding: 16px;
+    background: var(--accent); color: var(--accent-ink);
+    font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+  }
+  .add:active { opacity: .85; }
+  .reset {
+    display: block; margin: 14px auto 0; border: 0; background: none;
+    color: var(--sub); font: inherit; font-size: 14px; cursor: pointer; padding: 8px;
+  }
+  .rate { text-align: center; color: var(--sub); font-size: 13px; margin-top: 18px; }
+
+  @media (prefers-reduced-motion: reduce) {
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="summary" aria-live="polite">
+    <div class="top">
+      <p class="label">정산 금액</p>
+      <label class="rate-ctl">분당
+        <input id="rateInput" type="text" inputmode="numeric" autocomplete="off" aria-label="분당 단가(원)">
+        원</label>
+    </div>
+    <p class="amount"><span id="amount">0</span><small>원</small></p>
+    <div class="meta">
+      <span>영상 <strong id="count">0</strong>개</span>
+      <span>총 시간 <strong id="total">0초</strong></span>
+    </div>
+  </header>
+
+  <main>
+    <div id="list"></div>
+    <button class="add" id="addBtn" type="button">영상 추가</button>
+    <button class="reset" id="resetBtn" type="button">전체 초기화</button>
+  </main>
+</div>
+
+<script>
+  // ── 설정 ──────────────────────────────
+  const RATE_PER_MIN = 12000;   // 분당 기본 단가(원)
+  const DEFAULT_MIN = 10;       // 기본 분
+  const DEFAULT_SEC = 0;        // 기본 초
+  const MAX_MIN = 180;          // 분 휠 최대값
+  const ITEM_H = 40;
+  const MIN_SPEED = 1;          // 분 휠 속도 배율
+  const SEC_SPEED = 1;          // 초 휠 속도 배율
+  const INERTIA = 800;          // 관성 세기 (클수록 마찰이 적어 멀리 굴러감)
+  const MAX_COAST = 150;        // 한 번에 굴러갈 수 있는 최대 칸 수
+
+  // ── 상태 ──────────────────────────────
+  let rate = RATE_PER_MIN;
+  let videos = [];
+  let nextId = 1;
+
+  const $ = (id) => document.getElementById(id);
+  const listEl = $('list');
+  const won = (n) => Math.round(n).toLocaleString('ko-KR');
+
+  function fmtDuration(totalSec) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const parts = [];
+    if (h) parts.push(h + '시간');
+    if (m) parts.push(m + '분');
+    if (s || !parts.length) parts.push(s + '초');
+    return parts.join(' ');
+  }
+
+  // ── 휠 피커 ───────────────────────────
+  const mod = (n, m) => ((n % m) + m) % m;
+
+  function createWheel({ max, value, unit, loop, speed, onChange }) {
+    const count = max + 1;
+    const col = document.createElement('div');
+    col.className = 'col';
+
+    const wheel = document.createElement('div');
+    wheel.className = 'wheel';
+    wheel.tabIndex = 0;
+    wheel.setAttribute('role', 'spinbutton');
+    wheel.setAttribute('aria-label', unit);
+    wheel.setAttribute('aria-valuemin', 0);
+    wheel.setAttribute('aria-valuemax', max);
+
+    const pool = [];
+    for (let k = 0; k < 7; k++) {
+      const it = document.createElement('div');
+      it.className = 'item';
+      it.setAttribute('aria-hidden', 'true');
+      wheel.appendChild(it);
+      pool.push(it);
+    }
+
+    const u = document.createElement('div');
+    u.className = 'unit';
+    u.textContent = unit;
+    col.append(wheel, u);
+
+    let pos = value;       // 현재 위치(소수 가능)
+    let current = null;    // 현재 선택된 값
+    let anim = 0;
+
+    const clampPos = (p) => (loop ? p : Math.max(0, Math.min(max, p)));
+
+    function render() {
+      const center = Math.round(pos);
+      for (let k = -3; k <= 3; k++) {
+        const idx = center + k;
+        const it = pool[k + 3];
+        if (!loop && (idx < 0 || idx > max)) { it.style.visibility = 'hidden'; continue; }
+        const d = idx - pos;
+        it.style.visibility = 'visible';
+        it.textContent = String(mod(idx, count)).padStart(2, '0');
+        it.style.transform = 'translateY(' + (80 + d * ITEM_H) + 'px)';
+        it.classList.toggle('on', Math.abs(d) < 0.5);
+      }
+      const val = mod(center, count);
+      if (val !== current) {
+        current = val;
+        wheel.setAttribute('aria-valuenow', val);
+        onChange(val);
+      }
+    }
+
+    function animateTo(target, dur) {
+      cancelAnimationFrame(anim);
+      target = clampPos(target);
+      const from = pos, delta = target - from;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || Math.abs(delta) < 0.001) { pos = target; render(); return; }
+      const t0 = performance.now();
+      (function step(t) {
+        const p = Math.min(1, (t - t0) / dur);
+        pos = from + delta * (1 - Math.pow(1 - p, 3));
+        render();
+        if (p < 1) anim = requestAnimationFrame(step);
+      })(t0);
+    }
+
+    function snapTo(t) {
+      const target = Math.round(t);
+      animateTo(target, 300 + Math.min(Math.abs(target - pos), 80) * 22);
+    }
+
+    // 드래그 / 터치
+    let drag = null;
+    wheel.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cancelAnimationFrame(anim);
+      wheel.setPointerCapture(e.pointerId);
+      drag = { y0: e.clientY, p0: pos, moved: false, samples: [{ t: e.timeStamp, p: pos }] };
+    });
+    wheel.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dy = e.clientY - drag.y0;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      pos = clampPos(drag.p0 - (dy / ITEM_H) * speed);
+      drag.samples.push({ t: e.timeStamp, p: pos });
+      if (drag.samples.length > 10) drag.samples.shift();
+      render();
+    });
+    function endDrag(e) {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (!d.moved) {                       // 탭: 누른 숫자로 이동
+        const rect = wheel.getBoundingClientRect();
+        const offset = (e.clientY - rect.top - 100) / ITEM_H;
+        snapTo(Math.round(pos + offset));
+        return;
+      }
+      d.samples.push({ t: e.timeStamp, p: pos });
+      const last = d.samples[d.samples.length - 1];
+      let first = d.samples[0];
+      for (const x of d.samples) { if (last.t - x.t <= 100) { first = x; break; } }
+      const v = (last.p - first.p) / Math.max(1, last.t - first.t);   // 칸/ms
+      const dist = Math.max(-MAX_COAST, Math.min(MAX_COAST, v * INERTIA));
+      snapTo(pos + dist);
+    }
+    wheel.addEventListener('pointerup', endDrag);
+    wheel.addEventListener('pointercancel', endDrag);
+
+    // 마우스 휠
+    let snapTimer = 0;
+    wheel.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      cancelAnimationFrame(anim);
+      pos = clampPos(pos + (e.deltaY / ITEM_H) * speed * 0.6);
+      render();
+      clearTimeout(snapTimer);
+      snapTimer = setTimeout(() => snapTo(pos), 120);
+    }, { passive: false });
+
+    // 키보드
+    wheel.addEventListener('keydown', (e) => {
+      const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      snapTo(Math.round(pos) + step);
+    });
+
+    return { el: col, init() { render(); } };
+  }
+
+  // ── 영상 카드 ─────────────────────────
+  function addVideo() {
+    const v = { id: nextId++, min: DEFAULT_MIN, sec: DEFAULT_SEC };
+    videos.push(v);
+
+    const card = document.createElement('section');
+    card.className = 'card';
+    card.dataset.id = v.id;
+
+    const head = document.createElement('div');
+    head.className = 'card-head';
+    const title = document.createElement('h2');
+    title.className = 'card-title';
+    const right = document.createElement('div');
+    right.className = 'head-right';
+    const pay = document.createElement('span');
+    pay.className = 'card-pay';
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.type = 'button';
+    del.textContent = '삭제';
+    del.addEventListener('click', () => removeVideo(v.id));
+    right.append(pay, del);
+    head.append(title, right);
+
+    v.titleEl = title;
+    v.payEl = pay;
+    v.cardEl = card;
+
+    const picker = document.createElement('div');
+    picker.className = 'picker';
+    const minW = createWheel({ max: MAX_MIN, value: v.min, unit: '분', loop: false, speed: MIN_SPEED, onChange: (n) => { v.min = n; update(); } });
+    const secW = createWheel({ max: 59, value: v.sec, unit: '초', loop: true, speed: SEC_SPEED, onChange: (n) => { v.sec = n; update(); } });
+    picker.append(minW.el, secW.el);
+
+    card.append(head, picker);
+    listEl.appendChild(card);
+
+    minW.init();
+    secW.init();
+    renumber();
+    update();
+
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function removeVideo(id) {
+    const i = videos.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    videos[i].cardEl.remove();
+    videos.splice(i, 1);
+    renumber();
+    update();
+  }
+
+  function renumber() {
+    videos.forEach((v, i) => { v.titleEl.textContent = '영상 ' + (i + 1); });
+  }
+
+  // ── 합계 ──────────────────────────────
+  let shown = 0, animRaf = 0;
+  function animateAmount(to) {
+    cancelAnimationFrame(animRaf);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = shown;
+    if (reduce || from === to) { shown = to; $('amount').textContent = won(to); return; }
+    const t0 = performance.now(), dur = 250;
+    (function step(t) {
+      const p = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      shown = from + (to - from) * e;
+      $('amount').textContent = won(shown);
+      if (p < 1) animRaf = requestAnimationFrame(step);
+      else shown = to;
+    })(t0);
+  }
+
+  function update() {
+    let totalSec = 0;
+    videos.forEach((v) => {
+      const s = v.min * 60 + v.sec;
+      totalSec += s;
+      v.payEl.textContent = won(s * rate / 60) + '원';
+    });
+    $('count').textContent = videos.length;
+    $('total').textContent = fmtDuration(totalSec);
+    animateAmount(Math.round(totalSec * rate / 60));
+  }
+
+  // ── 초기화 ────────────────────────────
+  function resetAll() {
+    listEl.innerHTML = '';
+    videos = [];
+    nextId = 1;
+    addVideo();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  $('addBtn').addEventListener('click', addVideo);
+  $('resetBtn').addEventListener('click', resetAll);
+
+  // 분당 단가 조절
+  const rateInput = $('rateInput');
+  try {
+    const saved = Number(localStorage.getItem('rate'));
+    if (saved > 0) rate = saved;
+  } catch (e) {}
+  rateInput.value = won(rate);
+  rateInput.addEventListener('focus', () => rateInput.select());
+  rateInput.addEventListener('input', () => {
+    const digits = rateInput.value.replace(/\D/g, '').slice(0, 7);
+    rate = Number(digits) || 0;
+    rateInput.value = digits ? won(rate) : '';
+    try { localStorage.setItem('rate', String(rate)); } catch (e) {}
+    update();
+  });
+  rateInput.addEventListener('blur', () => { rateInput.value = won(rate); });
+
+  addVideo();
+</script>
+</body>
+</html>
